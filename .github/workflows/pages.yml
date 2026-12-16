@@ -7,6 +7,8 @@ on:
   workflow_dispatch:
 
 permissions:
+  # Read this run's artifact list (the wait before "Deploy website").
+  actions: read
   contents: read
   pages: write
   id-token: write
@@ -50,6 +52,28 @@ jobs:
         with:
           path: _release/site
           retention-days: 1
+      # deploy-pages looks the artifact up in this run's artifact list straight
+      # after the upload. On 2026-12-16 that list was still empty in three runs
+      # out of seven (#371, #375, #376: "Found 0 artifact(s)"), and each
+      # deployment failed within a second. Wait until the list shows the
+      # artifact: the same request deploy-pages makes.
+      - name: Wait for the uploaded artifact to be listed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 1 30); do
+            # A failed request, or anything but a number, counts as not listed yet.
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" --jq '.total_count' 2>/dev/null) || count=0
+            case "$count" in ''|*[!0-9]*) count=0 ;; esac
+            if [ "$count" -ge 1 ]; then
+              echo "Listed on check $attempt."
+              sleep 3
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::The github-pages artifact is still missing from this run's artifact list after 60 seconds."
+          exit 1
       - name: Deploy website
         id: deployment
         uses: actions/deploy-pages@v4
