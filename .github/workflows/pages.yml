@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,6 +50,20 @@ jobs:
         with:
           path: _release/site
           retention-days: 1
+      # deploy-pages asks the Actions service for this run's artifacts straight
+      # after the upload. On 2026-12-16 the answer was still empty in three runs
+      # out of seven (#371, #375, #376: "Found 0 artifact(s)"), and each time the
+      # step stopped within a second, before it had created a deployment. So the
+      # first try is allowed to fail, and one more try after a pause deploys the
+      # same artifact. If that fails too, the run fails as before.
       - name: Deploy website
         id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: Pause before the second try
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - name: Deploy website (second try)
+        id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
