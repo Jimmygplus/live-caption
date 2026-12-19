@@ -55,10 +55,11 @@ jobs:
       # connection (run 50525206089: "Failed to FinalizeArtifact: Unable to make
       # request: ECONNRESET"), and the run had to be started again by hand. So the
       # first upload is allowed to fail, and one more upload follows after a
-      # pause. The second upload has its own name, because the first one may
-      # already hold the name "github-pages" in this run and a name can be used
-      # only once per run. The deployment steps below take whichever upload
-      # worked. If the second upload fails too, the run fails as before.
+      # pause. The second upload has its own name, and the deployment steps below
+      # ask by name for the upload that worked. That way the deployment never
+      # takes what a failed first upload left behind: one run can hold more than
+      # one upload called "github-pages" (seen on 2026-12-19 in run 50528267045).
+      # If the second upload fails too, the run fails as before.
       # A drill run (started by hand with "drill" ticked) points the first upload
       # at a folder that does not exist, so the second upload can be seen to
       # work. It publishes the same pinned release as any other run.

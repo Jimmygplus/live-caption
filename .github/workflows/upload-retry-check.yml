@@ -1,6 +1,8 @@
 # Temporary: runs the upload steps of pages.yml (the first upload may fail, one
 # more upload follows after a pause, the deployment takes whichever worked) with
-# the real upload action and a stand-in for the deployment. It runs only for
+# the real upload action and a stand-in for the deployment: once with a first
+# upload that passes, and once with a first upload that fails the way a drill
+# run fails it, while the run already holds an upload called "github-pages". It runs only for
 # pushes to this branch that touch this file, and it is removed again before the
 # pull request is merged.
 name: Upload retry check (temporary)
@@ -57,11 +59,13 @@ jobs:
             [ "$names" = "$WANT" ] && break
             sleep 5
           done
-          echo "first=$FIRST second=$SECOND taken=$TAKEN artifacts=$names"
+          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq "[.artifacts[] | select(.name == \"$TAKEN\")] | length")
+          echo "first=$FIRST second=$SECOND taken=$TAKEN artifacts=$names uploads called $TAKEN: $count"
+          [ "$count" = 1 ]
           [ "$FIRST" = success ] && [ "$SECOND" = skipped ] && [ "$TAKEN" = github-pages ] && [ "$names" = "$WANT" ]
 
   first-fails:
-    name: First upload fails (its name is already used in this run)
+    name: First upload fails while the run already holds an upload called github-pages
     needs: first-passes
     runs-on: ubuntu-latest
     steps:
@@ -72,7 +76,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ${{ inputs.drill == true && '_release/no-such-folder' || '_release/site' }}
+          path: _release/no-such-folder
           retention-days: 1
       - name: Pause before the second upload
         if: steps.upload.outcome == 'failure'
@@ -98,5 +102,7 @@ jobs:
             [ "$names" = "$WANT" ] && break
             sleep 5
           done
-          echo "first=$FIRST second=$SECOND taken=$TAKEN artifacts=$names"
+          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq "[.artifacts[] | select(.name == \"$TAKEN\")] | length")
+          echo "first=$FIRST second=$SECOND taken=$TAKEN artifacts=$names uploads called $TAKEN: $count"
+          [ "$count" = 1 ]
           [ "$FIRST" = failure ] && [ "$SECOND" = success ] && [ "$TAKEN" = github-pages-second ] && [ "$names" = "$WANT" ]
