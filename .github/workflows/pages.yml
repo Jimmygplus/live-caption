@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths: [release.json, '.github/**']
   workflow_dispatch:
+    inputs:
+      drill:
+        description: 'Drill: make the first upload fail on purpose, to show that the second upload publishes the same website'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -46,8 +51,34 @@ jobs:
       - name: Verify website contents and hashes
         run: python3 .github/scripts/verify-release.py verify
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      # On 2026-12-19 the upload stopped at its last request with a broken
+      # connection (run 50525206089: "Failed to FinalizeArtifact: Unable to make
+      # request: ECONNRESET"), and the run had to be started again by hand. So the
+      # first upload is allowed to fail, and one more upload follows after a
+      # pause. The second upload has its own name, and the deployment steps below
+      # ask by name for the upload that worked. That way the deployment never
+      # takes what a failed first upload left behind: one run can hold more than
+      # one upload called "github-pages" (seen on 2026-12-19 in run 50528267045).
+      # If the second upload fails too, the run fails as before.
+      # A drill run (started by hand with "drill" ticked) points the first upload
+      # at a folder that does not exist, so the second upload can be seen to
+      # work. It publishes the same pinned release as any other run.
+      - name: Upload website
+        id: upload
+        continue-on-error: true
+        uses: actions/upload-pages-artifact@v3
         with:
+          path: ${{ inputs.drill == true && '_release/no-such-folder' || '_release/site' }}
+          retention-days: 1
+      - name: Pause before the second upload
+        if: steps.upload.outcome == 'failure'
+        run: sleep 30
+      - name: Upload website (second try)
+        id: upload_retry
+        if: steps.upload.outcome == 'failure'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          name: github-pages-second
           path: _release/site
           retention-days: 1
       # deploy-pages asks the Actions service for this run's artifacts straight
@@ -60,6 +91,8 @@ jobs:
         id: deployment
         continue-on-error: true
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ steps.upload.outcome == 'failure' && 'github-pages-second' || 'github-pages' }}
       - name: Pause before the second try
         if: steps.deployment.outcome == 'failure'
         run: sleep 30
@@ -67,3 +100,5 @@ jobs:
         id: deployment_retry
         if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ steps.upload.outcome == 'failure' && 'github-pages-second' || 'github-pages' }}
